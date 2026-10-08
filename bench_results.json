@@ -389,5 +389,31 @@
     "optimized_min": 8.53209242199955,
     "optimized_stdev": 0.0,
     "speedup": 1.036888554932913
+  },
+  {
+    "timestamp": "2026-09-21T11:27:35",
+    "simulation": "TraPPE_Pentane",
+    "threads": 16,
+    "repeats": 15,
+    "original_mean": 162.1862846862,
+    "original_min": 159.98930700900019,
+    "original_stdev": 1.8036358866510662,
+    "optimized_mean": 133.39570936479996,
+    "optimized_min": 132.02592734100017,
+    "optimized_stdev": 1.2949803835911793,
+    "speedup": 1.2158283460427193
+  },
+  {
+    "timestamp": "2026-09-22T10:13:42",
+    "simulation": "Wall_Water",
+    "threads": 16,
+    "repeats": 15,
+    "original_mean": 4.343971590533332,
+    "original_min": 4.240588774999992,
+    "original_stdev": 0.08993132727196428,
+    "optimized_mean": 3.5343432867999924,
+    "optimized_min": 3.3314663819999737,
+    "optimized_stdev": 0.12450101890305804,
+    "speedup": 1.2290746082184847
   }
 ]

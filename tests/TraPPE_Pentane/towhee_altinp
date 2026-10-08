@@ -9,7 +9,7 @@ T
 ensemble
 'nvt                           '
 temperature
-   360.00000000000000     
+   336.00000000000000     
 nmolty
            1
 nmolectyp
@@ -19,23 +19,23 @@ numboxes
 stepstyle
 'cycles  '
 nstep
-      100000
+         200
 controlstyle
 'manual              '
 printfreq
-        1000
+          50
 blocksize
-        1000
+          50
 moviefreq
-        5000
+           0
 backupfreq
-        5000
+           0
 restartfreq
            0
 runoutput
 'full                '
 pdb_output_freq
-        5000
+           0
 loutdft
  F
 loutlammps
@@ -51,15 +51,15 @@ pressure_thermo_style
 pressure_thermo_range
   -1.0000000000000000E-002   1.0000000000000000E-002
 trmaxdispfreq
-        1000
+           0
 volmaxdispfreq
-        1000
+           0
 chempotperstep
            0
 loutchempotdata
  F
 linit
- T
+ F
 initboxtype
 'dimensions          '
 initstyle
@@ -75,12 +75,12 @@ inix iniy iniz
            8           8           7
            4           4           4
 hmatrix
-   38.500000000000000        0.0000000000000000        0.0000000000000000     
-   0.0000000000000000        38.500000000000000        0.0000000000000000     
-   0.0000000000000000        0.0000000000000000        38.500000000000000     
-   60.000000000000000        0.0000000000000000        0.0000000000000000     
-   0.0000000000000000        60.000000000000000        0.0000000000000000     
-   0.0000000000000000        0.0000000000000000        60.000000000000000     
+   37.500000000000000        0.0000000000000000        0.0000000000000000     
+   0.0000000000000000        37.500000000000000        0.0000000000000000     
+   0.0000000000000000        0.0000000000000000        37.500000000000000     
+   90.000000000000000        0.0000000000000000        0.0000000000000000     
+   0.0000000000000000        90.000000000000000        0.0000000000000000     
+   0.0000000000000000        0.0000000000000000        90.000000000000000     
 pmvol
 0.0020
           pmvlpr
@@ -106,7 +106,7 @@ pm2boxrbswap
           pm2rbswpr
           .10000E+01
 pm2boxcbswap
-0.0100
+0.0500
           pm2cbswmt
           .10000E+01
           pm2cbswpr
@@ -122,7 +122,7 @@ pm1boxcbswap
           pm1cbswmt
           .10000E+01
 pmavb1
-0.0200
+0.0600
           pmavb1in
           .50000E+00
           pmavb1mt
@@ -150,7 +150,7 @@ pmavb3
           avb3rad
            8.0000
 pmcb
-0.3300
+0.3600
           pmcbmt
           .10000E+01
           pmall
@@ -204,7 +204,7 @@ rmcomtra
 rmcomrot
           .50000E+00
 pmtracm
-0.6700
+0.6800
           pmtcmt
           .10000E+01
           rmtrac
@@ -216,7 +216,7 @@ pmrotate
           pmromt
           .10000E+01
           rmrot
-          .50000E-01
+          .20000E+00
           tarot
           .50000E+00
 cbmc_analysis
@@ -277,7 +277,7 @@ three_bond_fixed_endpoint_bias_style
 ffnumber
            1
 ff_filename
-/towheebase/ForceFields/towhee_ff_TraPPE-UA                                                                             
+../../src/towhee-8.2.3/ForceFields/towhee_ff_TraPPE-UA                                                                  
 classical_potential
 'Lennard-Jones                 '
 classical_mixrule
