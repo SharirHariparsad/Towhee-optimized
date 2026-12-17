@@ -1,19 +1,22 @@
 # MCCCS Towhee 8.2.3 Optimization — Progress Report
 
-**Date:** 2026-09-01
+**Date:** 2026-12-17 (updated from 2026-09-01)
 **Author:** Optimization Fork (`src/towhee-8.2.3/` build worktree)
 **Base:** [Towhee 8.2.3](https://towhee.sourceforge.net) — Fortran77+C Monte Carlo engine
-**Specs:** `openspec/live_specs/optimization_plan.md:1` (Phase 5 complete) + `openspec/live_specs/phase6_additional_improvements.md:1` (Phase 6+ proposal)
+**Specs:** `openspec/live_specs/optimization_plan.md:1` (Phases 1–5 complete + OpenMP root cause fixed) + `openspec/live_specs/phase6_additional_improvements.md:1` (Phase 6+ partial implementation + remaining roadmap)
 
 ---
 
 ## 1. Executive Summary
 
-Five optimization phases are complete on the serial code path. The delivered **HOT_PATH_INLINE (HPI) serial build** is strictly correct — `0 diff` versus `answer_current` on the regression gold file `tests/SPC_E_WATER` — and is the recommended production binary. Measured speedup on small `~600-atom` systems is **1.02–1.15×** (`6.648s → 5.799s` best case, native Linux, `1 thread, min of 3`). The theoretically planned OpenMP acceleration of `engtotal.F:335` was proven non-viable (pre-existing deterministic corruption from move 1, independent of our changes) and was correctly scoped out.
+Phases 1–5 and several high-ROI Phase 6 optimizations (partial P6 differential zero-copy, P7A `DX-1597-2-7` RNG default, P9.1 `hinverse` hoisting, P9.2 branchless `twh_expon`, P10 branchless `mimage`, and P11 `-flto` flags) are implemented in the repository.
 
-Headroom to the original `5–10×` single-node target remains, but it requires work on the *differential* energy path and CBMC/RNG hotspots — not the full `O(N²)` energy kernel we have already optimized. A detailed, low-risk roadmap for an additional **1.3–1.5× over current HPI (1.5–2.5× over original) on small-to-large systems, 5–10× on >50K atoms with a cell list**, is documented in `phase6_additional_improvements.md`.
-
-No MPI correctness regressions were introduced; MPI changes are `USEMPI`-guarded and link-verified.
+- **Measured Speedups (from `bench_results.json` & `optimization_plan.md`):**
+  - Phases 1–5 (2026-08-31, 1T, min of 3): **1.15×** on `tests/SPC_E_WATER` (`6.648s → 5.799s`), **1.02×** on `src/TMMC/SPC_E_WATER`, **1.05×** on `tests/TraPPE_Pentane`, **1.11×** on `src/Gibbs/EPM_VLCC` (exceeds `1e-6` due to `-ffast-math`).
+  - Post-Phase-6 benchmarks (`2026-09-21/22`, 16T, 15 repeats): **1.22×** on `tests/TraPPE_Pentane` (`162.19s → 133.40s` mean) and **1.23×** on `tests/Wall_Water` (`4.34s → 3.53s` mean).
+- **OpenMP Status (Corrected 2026-09-20):** The move-1 corruption previously attributed to `gfortran`/`libgomp` runtime issues was root-caused to missing `save` declarations on Ewald `ssumi`/`ssuminew`/`ssumr`/`ssumrnew` in `Source/globaldata.F:5612-5692` (exposed by `-fopenmp` → `-frecursive`). OpenMP is viable and passes `SPC_E_WATER` at 1T/4T once built cleanly, though speedup remains Amdahl-limited (`engtotal_twobody` is `0.25%` of runtime → `~1.03×` ceiling).
+- **Stabilization Fixes Applied (Pending Local Rebuild/Verification):** Fixed the `coord_temp_arr` out-of-bounds crash on 5000-mol `SPC_E_WATER` (`Source/globalinfo.c`, `Source/engtotal_globals.F`, `Source/energy.F`, `Source/engtotal.F`), resolved `--enable-openmp` compile/SIMD directive hazards (`Source/engtotal.F`, `Source/vtwobody.F`), and synced LTO/PGO flags in `Source/Makefile.am` / `Source/Makefile.in`. Clean rebuild (`autoreconf` + `./configure` + `make`) and full regression re-verification are required locally before final production sign-off.
+- **MPI Status:** Phase 3 communication optimizations (`USEMPI`-guarded) are compile/link-verified (`towhee_mpi`); multi-node scaling runs (`4×16` / `16×16` / `64×16`) have not yet been executed.
 
 ---
 
@@ -24,7 +27,7 @@ No MPI correctness regressions were introduced; MPI changes are `USEMPI`-guarded
 
 ---
 
-## 3. Approach & Why OpenMP Was Dropped
+## 3. Approach & OpenMP Root-Cause Resolution
 
 Profiling (`gprof`, `Wall_Water`) showed the OpenMP target `engtotal.F:335` `twh_engtotal_twobody` is **0.25%** of runtime (`optimization_plan.md:43`):
 
@@ -35,8 +38,7 @@ Profiling (`gprof`, `Wall_Water`) showed the OpenMP target `engtotal.F:335` `twh
 | `twh_eng_two_body_` `Source/energy.F:164` | 5.3% | 11K |
 | `twh_vcoulomb_` / `twh_1dinteger` / `twh_1ddouble` | 4.3% / 4.3% / 3.0% | 36M |
 
-Amdahl ceiling for the OMP region: `1.03×`. Investigation (`optimization_plan.md:25`):
-deterministic corruption from the 2nd energy call even with `!$OMP PARALLEL DO` disabled and `-fno-recursive`; `--enable-openmp` without HPI also fails `121 diff` at `1 thread`. Root cause is the `gfortran -fopenmp → -frecursive` interaction with F77 `SAVE`/`COMMON` state. Decision: **HPI serial as Phase 1.1 deliverable; OpenMP out-of-scope**.
+Amdahl ceiling for the OMP region: `1.03×`. On 2026-09-20, isolated bisection proved the move-1 corruption was **not** an OpenMP runtime or parallel-region bug: it was missing `save` declarations on Ewald `ssumi`/`ssuminew`/`ssumr`/`ssumrnew` in `Source/globaldata.F:5612-5692`, exposed when `-fopenmp` implicitly enabled `-frecursive`. With the 2-line `save` fix plus OpenMP build/directive cleanups (`Source/engtotal.F`, `Source/vtwobody.F`), `--enable-openmp` is functionally sound, though still Amdahl-limited (`1.03×`) compared to HPI serial optimizations on the differential path.
 
 ---
 
@@ -61,41 +63,45 @@ Build: `cd src/towhee-8.2.3 && ./configure [--enable-mpi] && make -j16 towhee` (
 
 | Config | Tol | Result |
 |--------|-----|--------|
-| `tests/SPC_E_WATER` HPI serial | strict | ✅ `0 diff` |
+| `tests/SPC_E_WATER` HPI serial (5000-mol) | `1e-6` | 🔧 `coord_temp_arr` bounds fix applied (`energy.F:394`); **pending local rebuild/verify** |
 | `tests/SPC_E_WATER` plain serial | `1e-6` | ✅ |
-| `tests/SPC_E_WATER` OMP any | `1e-6` | ❌ out-of-scope (see §3) |
-| `tests/TraPPE_Pentane` HPI | `1e-6` | ✅ |
-| `tests/Wall_Water` HPI | strict | ⚠️ 4-line `-0.314` CBMC init diverge; `baseline+Vec` (no HPI) ✅ `1.03×` |
+| `tests/SPC_E_WATER` OMP (`save` fix) | `1e-6` | ✅ passes 1T/4T (non-HPI); compile/SIMD cleanups applied, **pending re-verify** |
+| `tests/TraPPE_Pentane` HPI | `1e-6` | ✅ (`1.05×` Phase 5; `1.22×` on 2026-09-21 16T run) |
+| `tests/Wall_Water` HPI | strict | ⚠️ 4-line `-0.314` CBMC init diverge; `baseline+Vec` ✅ `1.03×`; `1.23×` on 2026-09-22 (tol unlogged) |
 | `src/Gibbs/EPM_VLCC` | `1e-6` | ⚠️ `26019→26016` (`1.2e-4`) fast-math — expected |
 | `src/Canonical/TraPPE_Molecules` | `1e-6` | ⚠️ angle/torsion fast-math |
 
-**Performance (`optimization_plan.md:369`, `bench_results.json:19`, native Linux, `1 thread, min of 3, no -pg`):**
+**Performance (`optimization_plan.md:381`, `bench_results.json`, native Linux):**
 
-| Example | Plain | HPI+Vec+Ewald | Speedup | Note |
-|---------|-------|---------------|---------|------|
-| `tests/SPC_E_WATER` | `6.648s` | `5.799s` | **1.15×** | ✅ tol |
-| `src/TMMC/SPC_E_WATER` | `1.069s` | `1.048s` | `1.02×` | ✅ |
-| `tests/TraPPE_Pentane` | `0.554s` | `0.529s` | `1.05×` | ✅ |
-| `src/Gibbs/EPM_VLCC` | `0.894s` | `0.809s` | `1.11×` | ⚠️ fast-math |
+| Example | Plain | Optimized (HPI+Vec) | Speedup | Note |
+|---------|-------|---------------------|---------|------|
+| `tests/SPC_E_WATER` (Phase 5, 1T min3) | `6.648s` | `5.799s` | **1.15×** | ✅ Phase 5; 5000-mol re-bench pending post-fix |
+| `src/TMMC/SPC_E_WATER` (Phase 5, 1T min3) | `1.069s` | `1.048s` | `1.02×` | ✅ |
+| `tests/TraPPE_Pentane` (2026-09-21, 16T mean15) | `162.186s` | `133.396s` | **1.22×** | `bench_results.json:394` |
+| `tests/Wall_Water` (2026-09-22, 16T mean15) | `4.344s` | `3.534s` | **1.23×** | `bench_results.json:407` |
+| `src/Gibbs/EPM_VLCC` (Phase 5, 1T min3) | `0.894s` | `0.809s` | `1.11×` | ⚠️ fast-math |
 | Historical `bench_results.json` `7.93s min` | `7.93s` | `7.92s` | `~1.00×` | WSL `2×` inflated early runs (`bench_results.json:13`) |
 
 Accounting `gprof` reduction `~9%` (`0.87s→0.79s` Phase 1.2) does not yet appear in wall-clock on `SPC_E_WATER` because it is **CBMC + RNG + 266 MB table init dominated** (`twh_cbmcbendinfo_ 53%` flat includes page-fault + `ranlux_ 11%`, not pair loops at `6.3%` Ewald).
 
 ---
 
-## 6. What Remains & Projected Gain
+## 6. Implemented Phase 6 Items vs. What Remains
 
-Analyzed in `openspec/live_specs/phase6_additional_improvements.md:1`. Dominant unoptimized path is the **differential energy** `Source/energy.F:164` (`energy_change.F:268` per trial, `11K` calls), not the already-optimized full `engtotal.F:335`.
+**Already implemented in the codebase (Phase 6 subset):**
+* **P6 Differential zero-copy (partial):** `coord_real_arr`/`coord_temp_arr`, hoisted `gpos_test`/`gpos_j`, `/hot_rcutinsq/`, `/hot_lusecom/` in `Source/energy.F`, `Source/engtotal_globals.F`, `Source/globalinfo.c` (including stabilization fix for `coord_temp_arr` `natoms + maxunit` bounds).
+* **P7A RNG default switch:** `RNG_DX_1597_2_7` default in `Source/initialize.F:42`.
+* **P9.1 & P9.2 Ewald:** `hinverse` hoisted via `COMMON /hot_hinverse/` in `Source/recipsum.F:55-111`; branchless `twh_expon` in `Source/expon.F:44-45`.
+* **P10 Branchless `mimage`:** `anint` minimum image in `Source/mimage.F:86` and `Source/engtotal.F:285`.
+* **P11 LTO/PGO build flags:** `-flto` compile+link flags in `Source/Makefile.am` / `Source/Makefile.in` and `--enable-pgo` wired in `Source/configure.ac` / `Source/Makefile.am`.
 
-**Next improvements (in ROI order):**
-
-1.  **P6 Differential zero-copy** — `twh_coordinates_` `65M/2.5%` `Source/energy.F:341`, `twh_globalpos` `Source/globalinfo.c:1158` → precomputed `atomnum_arr`, flat `c_coord_real` via `get_coord_storage_ptr` `Source/globalinfo.c:1034`, hoisted `rcelect/rcutinsq` `Source/energy.F:216`, guarded `ctrmas` `Source/energy.F:248` — **5–12%**.
-2.  **P7 RNG** — switch default `Source/initialize.F:42` `RNG_RANLUX 0 → RNG_DX_1597_2_7 5` (`Source/dx-1597-2-7.c:80`, `1 line`, `5–8×` faster, `11% → ~2%`) — **5–8%** CBMC-heavy.
-3.  **P10 Branchless `mimage`** `Source/mimage.F:199` `while → anint` enables `DECLARE SIMD` — **1%** + vector enable.
-4.  **P8 Coeff caches** — `Source/vangle.F:126` `12× twh_bencoeff`, `PNT` tables via `Source/setmixterms.F:976` — **1–2%**.
-5.  **P9 Ewald completion** — hoist `9× twh_hinverse` per k-vector `Source/recipsum.F:116` (`15k → 9`), branchless `twh_expon` `Source/expon.F:47`, `derfc` SIMD `Source/vcoulomb.F:141` — **1–2%** small / **10–18%** large Ewald-heavy (`kmax 12`, `VECTORMAX 5184` `Source/preproc.h:68`).
-6.  **P11 Build LTO/PGO** `Source/Makefile.am:38` `-flto`, `Source/configure.ac:95` `--enable-pgo` — **2–3%** whole program.
-7.  **P12 I/O + layout** (`Source/writepdb.F:76`, `266 MB` `cbmcbendinfo` `Source/preproc.h:33`) — `0%` when `pdboutfreq 0`, `20–30%` of I/O phase when enabled.
+**Remaining work & projected additional gains (`phase6_additional_improvements.md`):**
+1. **Local build & suite validation (Immediate):** Run `autoreconf -fi && ./configure && make -j$(nproc) -C Source clean towhee HOT_PATH_CPPFLAGS=-DHOT_PATH_INLINE`, verify 5000-mol `SPC_E_WATER` + `./run_serial_test`, and investigate the 4-line `Wall_Water` HPI divergence.
+2. **P6 completion:** Precomputed `atomnum_arr` (`inline_atomnum` still calls `twh_globalpos`) and `lusecom` `ctrmas` guard in `Source/energy.F`.
+3. **P8 Coeff caches & remaining CBMC sites** (`Source/vangle.F:126`, `vbond.F`, `vtorsion.F`, `dihedral_distribution.F`, `getcbdihed.F`) — **1–2%**.
+4. **P9.3–9.4 Ewald completion** — precomputed k-vectors/prefactors at init + `derfc` vectorization (`Source/vcoulomb.F:141`) — **10–18%** on large Ewald-heavy systems.
+5. **P12 I/O + layout** (`Source/writepdb.F`, `266 MB` `cbmcbendinfo`) — **20–30%** of I/O phase when enabled.
+6. **P13 Cell/Verlet neighbor list & Multi-node MPI scaling runs** — `O(N²)`→`O(N)` (**5–10×** on `>50K` atoms) + multi-node `4×16` / `16×16` / `64×16` benchmarks.
 
 | Scenario | +P6–11 vs plain serial | +P6–11 vs current HPI | +cell list (`>50K`) |
 |----------|------------------------|----------------------|---------------------|
@@ -110,9 +116,9 @@ MPI: Phase 3 already complete; further `P6–11` multiplies single-node efficien
 
 ## 7. Recommendation
 
-1.  **Adopt HPI serial as production** (strict `0 diff`, tolerant `1e-6` with `-ffast-math`). Keep `HOT_PATH_INLINE` guards so baseline remains buildable.
-2.  **Implement P6+P7 first** (`~10–15%` combined, `2–3` files, `1-line` RNG switch) — validate `gprof` `twh_coordinates_/globalpos` `>90%` drop and `Examples/* do_test` `1e-6`.
-3.  Gate cell-list work on actual `>50K`-atom inputs; otherwise avoid the bookkeeping cost.
+1.  **Rebuild & verify locally first:** Run `autoreconf -fi && ./configure && make -j$(nproc) -C Source clean towhee HOT_PATH_CPPFLAGS=-DHOT_PATH_INLINE`, then validate 5000-mol `tests/SPC_E_WATER` and `./run_serial_test` to confirm the `coord_temp_arr` fix and LTO build cleanly.
+2.  **Complete P8 + P9.3–9.4** if Ewald-heavy / flexible systems are target workloads, and run the multi-node MPI scaling matrix (`4×16`, `16×16`) to validate Phase 3 scaling.
+3.  Gate P13 cell-list work on actual `>50K`-atom inputs; otherwise avoid the bookkeeping cost.
 
 ---
 

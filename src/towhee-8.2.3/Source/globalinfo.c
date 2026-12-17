@@ -29,7 +29,7 @@
 double time_array[MAXTIMERS];
 /* cached natoms for hot-path coordinate pointer access */
 static int g_coordstorage_natoms = 0;
-static int g_coordstorage_maxunit = 0;
+static int g_coordtemp_natoms = 0;
 /* global pointers */
 int * integer_pointer[MAX_INT_POINTERS];
 int integer_2dregkey[MAX_INT_POINTERS];
@@ -1061,6 +1061,11 @@ void twh_coordtemp_(int * flag, int * index, double * value)
   int errorcode,newindex;
   /* shift index down by 1 */
   newindex = *index -1;
+  /* cache natoms for hot-path temporary coordinate pointer access
+     (allocated as 3*natoms + 3*maxunit for swap/insertion trials) */
+  if ( *flag == GLB_ALLOC_INIT ) {
+    g_coordtemp_natoms = (*index) / 3;
+  }
   errorcode = twh_1ddouble(PNT_COORDTEMP, flag, newindex, value);
   if ( errorcode == EXIT_FAILURE ) {
     printf("in twh_coordtemp \n");
@@ -1755,10 +1760,14 @@ void get_coord_storage_ptr(int crdflag, void **cptr, int *natoms)
 {
   if (crdflag == CRD_REAL) {
     *cptr = (void*) double_pointer[PNT_COORDSTORAGE];
-  } else {
+    *natoms = g_coordstorage_natoms;
+  } else if (crdflag == CRD_TEMP) {
     *cptr = (void*) double_pointer[PNT_COORDTEMP];
+    *natoms = g_coordtemp_natoms;
+  } else {
+    *cptr = NULL;
+    *natoms = 0;
   }
-  *natoms = g_coordstorage_natoms;
   return;
 }
 

@@ -250,9 +250,7 @@ C     ==================================================================
 C     inline_atomnum - Inline atom number calculation
 C     Replaces twh_atomnum call chain.
 C     Uses twh_globalpos accessor.
-C     Phase 4: DECLARE SIMD for vectorization.
 C     ==================================================================
-!$OMP DECLARE SIMD(inline_atomnum)
       function inline_atomnum(ichain, iunit)
         implicit none
         integer, intent(in) :: ichain, iunit
@@ -393,10 +391,10 @@ c         Phase 6 P6: hoist globalpos per chain
 c     --- inline function declarations (defined in vtwobody.F, vcoulomb.F)
        double precision inline_lj_12_6, inline_coulomb
 #else
-c     --- declare lonefour_global, ntij unconditionally for
-c     --- OpenMP PRIVATE clause consistency
+c     --- declare lonefour_global, ntij and atom/gpos locals unconditionally
+c     --- for OpenMP PRIVATE clause consistency
        logical lonefour_global
-       integer ntij
+       integer ntij, i_atom, j_atom, gpos_i, gpos_j
 #endif
 
 c     --- retrieve constants
@@ -504,32 +502,35 @@ c                    --- based on crdflag (CRD_REAL=3001, CRD_TEMP=3002).
                              ntii = ntype_arr(imolty, ii)
 c                            --- Phase 6 P6: hoisted globalpos (one per chain)
                              i_atom = (gpos_i + 3*(ii-1) + 2)/3
-                             if (crdflag .eq. 3001) then
+                             if (crdflag .eq. CRD_REAL) then
                                 rxui = coord_real_arr(1, i_atom)
                                 ryui = coord_real_arr(2, i_atom)
                                 rzui = coord_real_arr(3, i_atom)
-                             else
+                             elseif (crdflag .eq. CRD_TEMP) then
                                 rxui = coord_temp_arr(1, i_atom)
                                 ryui = coord_temp_arr(2, i_atom)
                                 rzui = coord_temp_arr(3, i_atom)
+                             else
+                                call twh_coordinates(GLB_GET,crdflag
+     &                               ,ichain,ii,rxui,ryui,rzui)
                              endif
                               luse_ci = luse_c_arr(imolty, ii)
                               luse_vi = luse_v_arr(imolty, ii)
 c                       --- loop over all beads jj of chain j
-c                       --- Phase 4: SIMD vectorize inner pair loop (branches
-c                           inside remain scalar but arithmetic is vectorized)
-!$OMP SIMD
                              do jj = 1, numjunit
                                 ntjj = ntype_arr(jmolty, jj)
                                 j_atom = (gpos_j + 3*(jj-1) + 2)/3
-                               if (crdflag .eq. 3001) then
+                               if (crdflag .eq. CRD_REAL) then
                                   rxuj = coord_real_arr(1, j_atom)
                                   ryuj = coord_real_arr(2, j_atom)
                                   rzuj = coord_real_arr(3, j_atom)
-                               else
+                               elseif (crdflag .eq. CRD_TEMP) then
                                   rxuj = coord_temp_arr(1, j_atom)
                                   ryuj = coord_temp_arr(2, j_atom)
                                   rzuj = coord_temp_arr(3, j_atom)
+                               else
+                                  call twh_coordinates(GLB_GET,crdflag
+     &                                 ,jchain,jj,rxuj,ryuj,rzuj)
                                endif
                               luse_cj = luse_c_arr(jmolty, jj)
                               luse_vj = luse_v_arr(jmolty, jj)

@@ -62,8 +62,12 @@ This optimization fork introduces **Hot Path Inlining (HPI)**, **zero-copy COMMO
 - Direct zero-copy access for Ewald parameters (`calp`).
 - Vectorized inner atom loops with SIMD reduction across reciprocal space wavevectors in `recipsum.F`.
 
-### 5. OpenMP Root Cause Fix
+### 5. OpenMP Root Cause Fix & Stabilization
 - Isolated and resolved a longstanding F77 `-fopenmp` $\rightarrow$ `-frecursive` issue in `globaldata.F` where un-`SAVE`d Ewald partial-sum arrays (`ssumi`, `ssuminew`, `ssumr`, `ssumrnew`) became stack-allocated and clobbered state across simulation steps.
+- Fixed `coord_temp_arr` swap-insertion bounds (`globalinfo.c`, `engtotal_globals.F`, `energy.F`, `engtotal.F`), OpenMP `#else`/SIMD directive hazards (`engtotal.F`, `vtwobody.F`), and `-flto` / `--enable-pgo` autotools wiring (`Source/Makefile.am`, `Source/Makefile.in`).
+
+### 6. Differential Path, RNG & Ewald Completion (Partial Phase 6)
+- Added differential coordinate zero-copy (`energy.F`, `engtotal_globals.F`), switched default RNG to `DX-1597-2-7` (`initialize.F:42`), hoisted `twh_hinverse` (`recipsum.F`), and added branchless `twh_expon` (`expon.F`) and `anint` minimum image (`mimage.F`, `engtotal.F`).
 
 ---
 
@@ -72,7 +76,8 @@ This optimization fork introduces **Hot Path Inlining (HPI)**, **zero-copy COMMO
 ```plaintext
 MCCSTowhee_opt/
 ├── AGENTS.md                  # Detailed developer agent instructions and project overview
-├── SUPERVISOR_REPORT.md       # Executive summary of milestones, performance, and roadmap
+├── docs/
+│   └── SUPERVISOR_REPORT.md   # Executive summary of milestones, performance, and roadmap
 ├── README.md                  # Repository documentation (this file)
 ├── openspec/
 │   └── live_specs/
@@ -234,10 +239,11 @@ Measured performance improvements on native Linux (`gfortran` 11, `-O3 -march=na
 
 | Benchmark System | Baseline Runtime | Optimized (HPI + SIMD) | Speedup | Numerical Parity |
 | :--- | :---: | :---: | :---: | :---: |
-| `tests/SPC_E_WATER` | 6.648 s | 5.799 s | **1.15×** | Strict `0 diff` |
-| `src/Gibbs/EPM_VLCC` | 0.894 s | 0.809 s | **1.11×** | `1e-6` Pass |
-| `tests/TraPPE_Pentane` | 0.554 s | 0.529 s | **1.05×** | `1e-6` Pass |
-| `src/TMMC/SPC_E_WATER` | 1.069 s | 1.048 s | **1.02×** | `1e-6` Pass |
+| `tests/SPC_E_WATER` (Phase 5, 1T min) | 6.648 s | 5.799 s | **1.15×** | Phase 5 pass; 5000-mol post-fix re-verify pending |
+| `tests/TraPPE_Pentane` (2026-09-21, 16T mean) | 162.186 s | 133.396 s | **1.22×** | `bench_results.json` (`1e-6` Phase 5 pass) |
+| `tests/Wall_Water` (2026-09-22, 16T mean) | 4.344 s | 3.534 s | **1.23×** | ⚠️ HPI strict 4-line diverge |
+| `src/Gibbs/EPM_VLCC` (Phase 5, 1T min) | 0.894 s | 0.809 s | **1.11×** | ⚠️ `1.2e-4` (`-ffast-math`) |
+| `src/TMMC/SPC_E_WATER` (Phase 5, 1T min) | 1.069 s | 1.048 s | **1.02×** | `1e-6` Pass |
 
 *Note: On small test systems (<1,000 atoms), runtimes are heavily dominated by CBMC angle tables and random number generation. Larger systems with heavy Ewald reciprocal sums or long trajectories exhibit higher speedups.*
 
@@ -247,13 +253,13 @@ Measured performance improvements on native Linux (`gfortran` 11, `-O3 -march=na
 
 Active plans are detailed in [`openspec/live_specs/phase6_additional_improvements.md`](file:///home/sharir/MCCSTowhee_opt/openspec/live_specs/phase6_additional_improvements.md):
 
-- **P6 Differential Zero-Copy**: Direct flat coordinate indexing (`c_coord_real`) and precomputed atom arrays (`atomnum_arr`) in `energy.F`, bypassing `twh_coordinates_` (est. 5–12% gain).
-- **P7 High-Speed RNG**: Upgrading default RNG from `RANLUX` to `DX-1597-2-7` in `initialize.F` (est. 5–8% gain on CBMC moves).
-- **P8 Coefficient Caching**: Caching bend and torsion parameters in `vangle.F` (est. 1–2% gain).
-- **P9 Ewald Hoisting**: Hoisting `twh_hinverse` out of reciprocal space loops (est. 10–18% on large Ewald systems).
-- **P10 Branchless Minimum Image**: Vectorized `mimage.F` using `anint`.
-- **P11 LTO / PGO**: Link-Time Optimization and Profile-Guided Optimization pipelines.
-- **P13 Cell Lists**: Linked-cell list for large systems (>50,000 atoms) to achieve $O(N)$ pair scaling (projected **5–10×** speedup on large systems).
+- **Implemented (partial Phase 6):** Differential coordinate zero-copy (`energy.F`), `DX-1597-2-7` default RNG (`initialize.F`), `hinverse` hoisting (`recipsum.F`), branchless `twh_expon` (`expon.F`), branchless `anint` minimum image (`mimage.F`, `engtotal.F`), and `-flto` / `--enable-pgo` build flags (`Source/Makefile.am`, `configure.ac`).
+- **Remaining:**
+  - **P6 Completion:** Precomputed `atomnum_arr` and `lusecom` `ctrmas` guard in `energy.F`.
+  - **P8 Coefficient Caching:** Caching bend/bond/torsion parameters in `vangle.F`/`vbond.F`/`vtorsion.F` and remaining CBMC dihedral lookups (est. 1–2% gain).
+  - **P9.3–9.4 Ewald Completion:** Precomputing Ewald k-vectors/prefactors at init and vectorizing `twh_derfc` (est. 10–18% on large Ewald systems).
+  - **P12 I/O & Data Layout:** Buffered/binary trajectory output and dynamic/compact `cbmcbendinfo` (266 MB).
+  - **P13 Cell Lists & Multi-Node MPI Benchmarks:** Linked-cell list for large systems (>50,000 atoms) to achieve $O(N)$ pair scaling (projected **5–10×** speedup on large systems), plus multi-node MPI scaling runs.
 
 ---
 
@@ -262,7 +268,7 @@ Active plans are detailed in [`openspec/live_specs/phase6_additional_improvement
 - **Project Specs**:
   - [`openspec/live_specs/optimization_plan.md`](file:///home/sharir/MCCSTowhee_opt/openspec/live_specs/optimization_plan.md) — Optimization phases 1–5 report and profile data.
   - [`openspec/live_specs/phase6_additional_improvements.md`](file:///home/sharir/MCCSTowhee_opt/openspec/live_specs/phase6_additional_improvements.md) — Phase 6 technical roadmap.
-  - [`SUPERVISOR_REPORT.md`](file:///home/sharir/MCCSTowhee_opt/SUPERVISOR_REPORT.md) — Summary milestone report.
+  - [`docs/SUPERVISOR_REPORT.md`](file:///home/sharir/MCCSTowhee_opt/docs/SUPERVISOR_REPORT.md) — Summary milestone report.
 - **Upstream Documentation**:
   - Official Web Documentation: [towhee.sourceforge.net](https://towhee.sourceforge.net)
   - Input Manual: [`src/towhee-8.2.3/Manual/projects/towhee/input/towhee_input_v8_2_x.html`](file:///home/sharir/MCCSTowhee_opt/src/towhee-8.2.3/Manual/projects/towhee/input/towhee_input_v8_2_x.html)

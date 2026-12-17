@@ -42,11 +42,10 @@
 
 **Status after fix (2026-09-20)**: `--enable-openmp` (non-HPI) with (a) the 2-line `save` fix and (b) declaring `i_atom,j_atom,gpos_i,gpos_j` in the `#else` block of `engtotal.F:392` (the `!$OMP PARALLEL DO` `PRIVATE` clause referenced HPI-only locals, breaking the plain build's compile) now **passes SPC_E_WATER at both `OMP_NUM_THREADS=1` and `=4`**. OpenMP is no longer "unusable"; it is only latency-limited (`engtotal_twobody` = 0.25% → Amdahl ceiling ~1.03×). NOTE: thread-safety of `ssumi`/`ssumr` inside the parallel region is not yet audited.
 
-**Two additional compile-time breakages found in the current tree** (the original "corrupts at move 1 / 121 diff" report predates them):
-- Phase-4 `!$OMP DECLARE SIMD(vtb_lennard_jones)` at `vtwobody.F:887` fails to compile under `-fopenmp`.
-- Plain `--enable-openmp` (no HPI) fails to compile: `engtotal.F:428` `PRIVATE` clause references HPI-only locals (fixed above).
-
-**Separate pre-existing bug (not OpenMP-related)**: plain **HPI serial** crashes on the current 5000-mol SPC_E_WATER input with `coord_temp_arr` index `15001` at `energy.F:394` (out of `15000`). This is the Phase-6 P6 zero-copy differential path indexing a CBMC newly-grown test chain's `globalpos` that is not valid in the flat array — the non-HPI path (which passes) avoids it. Independent of OpenMP and `-frecursive`; must be fixed before HPI is a valid production build for CBMC-insertion systems.
+**Stabilization fixes applied (2026-12-17, pending local rebuild/verification):**
+- **OpenMP compile/directive hazards:** Declared `i_atom,j_atom,gpos_i,gpos_j` in the `#else` block of `engtotal.F:395`, removed invalid `!$OMP DECLARE SIMD(vtb_lennard_jones)` (`vtwobody.F:887`) and `!$OMP DECLARE SIMD(inline_atomnum)` (`engtotal.F:255`), and removed unsafe `!$OMP SIMD` over non-SIMD calls/reductions at `engtotal.F:521`.
+- **HPI `coord_temp_arr` bounds crash (`energy.F:394`):** Cached `g_coordtemp_natoms` in `globalinfo.c:twh_coordtemp_` (`3*natoms + 3*maxunit` from `allocate.F:63`), returned per-flag `natoms` in `get_coord_storage_ptr`, bound `coord_temp_arr` to its own `natoms` in `engtotal_globals.F:180`, and added explicit `CRD_TEMP` / `twh_coordinates` `else` fallbacks in `energy.F` and `engtotal.F`.
+- **Build sync:** Added `VEC_LDFLAGS = -flto` and `UsePGO` wiring to `Source/Makefile.am` and synced `-flto` into `Source/Makefile.in` (run `autoreconf -fi` locally if enabling `--enable-pgo`, and re-run `./configure` to drop `-pg` from `Source/Makefile`).
 
 **Benchmark note (SPC_E_WATER)**: HPI serial vs plain serial run at parity (~1.32 s vs ~1.33 s min of 3). The plan's own profile shows `engtotal_twobody` at 0.25% of runtime, so Phase 1.1's accessor-elimination gain is below measurement noise on this example. Real Phase 1 gains require tackling the dominant hotspots (accessor chains in CBMC/move code, `twh_cbmcbendinfo`).
 
@@ -370,7 +369,7 @@ def compare_outputs(ref, test, tol=1e-6):
 ### Test Matrix
 | Config | Threads | Tolerance | Status |
 |--------|---------|-----------|--------|
-| SPC_E_WATER, HPI serial | 1 | 1e-6 | ⚠️ **HPI crashes on 5000-mol input** — `coord_temp_arr` index 15001 at `energy.F:394` (Phase-6 P6 zero-copy bug; old 270-mol gold unaffected). Non-HPI plain ✅ |
+| `SPC_E_WATER`, HPI serial | 1 | 1e-6 | 🔧 `coord_temp_arr` bounds fix applied (`globalinfo.c`/`engtotal_globals.F`/`energy.F`); **pending local rebuild/verify** |
 | SPC_E_WATER, plain serial (baseline) | 1 | 1e-6 | ✅ |
 | SPC_E_WATER, OMP (non-HPI, `save` fix + PRIVATE-clause decl fix) | 1/4 | 1e-6 | ✅ **now passing** (2026-09-20) — see OpenMP Scope Decision |
 | Wall_Water (HPI) | 1 | 1e-6 | ⚠️ **HPI diverges** — initial CBMC coordinate -0.314 vs 0.0 (4 lines), strict fail; baseline+Vec (no HPI) ✅ 1.03× pass |

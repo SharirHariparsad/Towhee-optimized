@@ -178,7 +178,10 @@ C       --- Initialize zero-copy coordinate pointers (CRD_REAL = 3001)
         call c_f_pointer(cptr, coord_real_arr, shape=[3, natoms_f])
 
 C       --- Initialize zero-copy temporary coordinate pointers (CRD_TEMP = 3002)
+C           Allocated as natoms + maxunit in twh_allocate_coords; use its
+C           own returned natoms count (not CRD_REAL's) for swap insertions.
         call get_coord_storage_ptr(3002, cptr, natoms)
+        natoms_f = natoms
         call c_f_pointer(cptr, coord_temp_arr, shape=[3, natoms_f])
 
       end subroutine engtotal_globals_init

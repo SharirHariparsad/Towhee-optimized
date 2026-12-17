@@ -884,11 +884,9 @@ c        --- one-four interactions, only special for 12-6 LJ
       end
 
 
-!$OMP DECLARE SIMD(vtb_lennard_jones)
       double precision function vtb_lennard_jones(ntij, rijsq, lonefour)
 c     ******************************************************************
 c     * calculates Lennard-Jones twobody potential                     *
-c     * Phase 4: DECLARE SIMD for vectorization                        *
 c     *                                                                *
 c     * originally split out of vtwobody 03-01-2006 by MAW             *
 c     * last modified 03-31-2020 by M.G. Martin                        *

@@ -1,7 +1,7 @@
 # Phase 6+ Additional Improvements — Detailed Specification
 
-**Date**: 2026-09-01
-**Base**: `openspec/live_specs/optimization_plan.md:1` Phase 5 complete (HPI+Vec+Ewald, 1.02-1.15x on `tests/SPC_E_WATER`, `src/TMMC/SPC_E_WATER`, `tests/TraPPE_Pentane` small examples)
+**Date**: 2026-09-01 (Status updated 2026-12-17)
+**Base**: `openspec/live_specs/optimization_plan.md:1` Phase 5 complete + partial Phase 6 already committed (P6 flat coords + `coord_temp_arr` bounds fix, P7A `DX_1597_2_7`, P9.1 `hinverse` hoist, P9.2 branchless `twh_expon`, P10 branchless `mimage`, P11 `-flto` + `--enable-pgo`)
 **Goal**: Extend single-node headroom after Phase 5 and close gap to `optimization_plan.md:4` target `5-10x` single-node, near-linear MPI to 64 nodes
 **Compiler**: `gfortran + OpenMPI` `-O3 -march=native -ffast-math -fopenmp` `Source/Makefile.am:38` `VEC_FFLAGS`
 **Regression**: `1e-6` relative `tests/comparison_benchmark.py:compare_outputs` + `src/towhee-8.2.3/Examples/tolerance_diff.py`; OpenMP `USEOPENMP` was previously out-of-scope `optimization_plan.md:25` (deterministic corruption from move 1) — **root-caused 2026-09-20** as a missing `save` on Ewald `ssumi/ssuminew/ssumr/ssumrnew` (`globaldata.F:5592,5670`), exposed by `-fopenmp`→`-frecursive`; `--enable-openmp` (non-HPI) now passes SPC_E_WATER at 1T/4T with the 2-line `save` fix
@@ -348,17 +348,21 @@ MPI scaling: Phase 3 `control.c:49` `rex.c:115` `MPI_Isend+Waitall` + `MPI_THREA
 
 ## 11. Implementation Order & Checklist
 
-**Order (ROI / risk)**:
+**Implemented so far (2026-12-17):**
+*   [x] **P7A** `initialize.F:42` default switched to `RNG_DX_1597_2_7`.
+*   [x] **P6 (partial)** `energy.F:164` flat coords (`coord_real_arr`/`coord_temp_arr`) + hoisted `gpos_test`/`gpos_j` + `/hot_rcutinsq/`/`/hot_lusecom/` + `coord_temp_arr` `natoms + maxunit` bounds fix (`globalinfo.c`, `engtotal_globals.F`, `energy.F`, `engtotal.F`).
+*   [x] **P10** branchless `anint` `mimage` (`mimage.F:86`, `engtotal.F:285`).
+*   [x] **P9.1 & P9.2** hoisted `hinverse` (`recipsum.F:55-111`) + branchless `twh_expon` (`expon.F:44-45`).
+*   [x] **P11 (partial)** LTO (`-flto -ffat-lto-objects` + `AM_LDFLAGS` `-flto`) in `Source/Makefile.am`/`Source/Makefile.in` and `--enable-pgo` in `configure.ac`/`Source/Makefile.am` (run `autoreconf -fi` locally for PGO).
 
-1.  **P7A** `initialize.F:42` default switch (1 line, `5-8%` small, risk: `tolerance 1e-6` diverge — verify `Examples/* do_test`).
-2.  **P6** `energy.F:164` atomnum + coords flat (2 files, `5-12%`, verify `gprof`).
-3.  **P10** branchless `mimage.F:199` (enables SIMD).
-4.  **P8** coeff caches `vangle.F:126` (small, targeted).
-5.  **P9.1** hoist `hinverse` `recipsum.F:116` (`15k->9` calls, trivial).
-6.  **P11** LTO `Source/Makefile.am:38` + PGO `configure.ac` (build flag).
-7.  **P12** I/O buffered (only if `pdboutfreq` users need).
-8.  **P9.2-4** `expon`/`derfc` vectorize (larger Ewald payoff, needs large-system benchmark).
-9.  **P13** cell list (algorithmic, high effort, gate on `>50K` inputs).
+**Remaining order (ROI / risk)**:
+
+1.  **Local rebuild & verification** of stabilized P6/P7A/P9.1-9.2/P10/P11 on 5000-mol `SPC_E_WATER` + `./run_serial_test` + `Wall_Water` HPI root cause.
+2.  **P6 remainder**: `atomnum_arr` (`engtotal.F:256`) + `lusecom` `ctrmas` guard (`energy.F:265`).
+3.  **P8** coeff caches `vangle.F:126` / `vbond.F` / `vtorsion.F` + remaining CBMC dihedral sites (small, targeted).
+4.  **P9.3-9.4** k-vector/prefactor precompute + `derfc` vectorize (larger Ewald payoff, needs large-system benchmark).
+5.  **P12** I/O buffered + `cbmcbendinfo` layout (only if `pdboutfreq` users need).
+6.  **P13** cell list (algorithmic, high effort, gate on `>50K` inputs).
 
 **Per-improvement checklist**:
 

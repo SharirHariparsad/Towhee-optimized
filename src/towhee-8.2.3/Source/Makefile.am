@@ -34,6 +34,7 @@ endif
 if UseSafeCompare
 VEC_FFLAGS =
 VEC_CFLAGS =
+VEC_LDFLAGS =
 else
 VEC_FFLAGS = -O3 -march=native -ffast-math -funroll-loops -ftree-vectorize
 VEC_CFLAGS = -O3 -march=native -ffast-math -funroll-loops -ftree-vectorize
@@ -41,6 +42,15 @@ VEC_CFLAGS = -O3 -march=native -ffast-math -funroll-loops -ftree-vectorize
 # Added via VEC so --enable-safe-compare still disables; requires -flto at link
 VEC_FFLAGS += -flto -ffat-lto-objects
 VEC_CFLAGS += -flto -ffat-lto-objects
+VEC_LDFLAGS = -flto
+endif
+
+# Phase 6 P11: Profile-Guided Optimization (--enable-pgo).
+# Pass PGO_FFLAGS/PGO_CFLAGS/PGO_LDFLAGS="-fprofile-use -fprofile-correction" on phase 2.
+if UsePGO
+PGO_FFLAGS = -fprofile-generate
+PGO_CFLAGS = -fprofile-generate
+PGO_LDFLAGS = -fprofile-generate
 endif
 
 # If configured with --disable-command-line-args, command line arguments
@@ -54,12 +64,12 @@ endif
 
 AM_CPPFLAGS = $(MPI_CPPFLAGS) $(OK_CPPFLAGS) $(T_CPPFLAGS) $(I_CPPFLAGS)
 AM_CPPFLAGS += $(SC_CPPFLAGS) $(CLA_CPPFLAGS) $(DM_CPPFLAGS) $(OMP_CPPFLAGS)
-AM_FFLAGS = $(VEC_FFLAGS)
+AM_FFLAGS = $(VEC_FFLAGS) $(PGO_FFLAGS)
 AM_FFLAGS += $(SC_FFLAGS) $(FG_FFLAGS) $(DM_FFLAGS) $(OMP_FFLAGS)
 AM_FFLAGS += -ffixed-line-length-none
-AM_CFLAGS = $(VEC_CFLAGS)
+AM_CFLAGS = $(VEC_CFLAGS) $(PGO_CFLAGS)
 AM_FCFLAGS = -ffree-form $(AM_FFLAGS)
-AM_LDFLAGS = $(OMP_FFLAGS)
+AM_LDFLAGS = $(OMP_FFLAGS) $(VEC_LDFLAGS) $(PGO_LDFLAGS)
 # To build with hot-path inlining:
 #    make clean && make HOT_PATH_CPPFLAGS="-DHOT_PATH_INLINE"
 HOT_PATH_CPPFLAGS =

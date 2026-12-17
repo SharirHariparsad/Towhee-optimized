@@ -370,10 +370,13 @@ c                    --- Hoist globalpos per molecule (1 call vs N)
                              rxj = coord_real_arr(1,j_atom)
                              ryj = coord_real_arr(2,j_atom)
                              rzj = coord_real_arr(3,j_atom)
-                          else
+                          elseif (jcrd .eq. CRD_TEMP) then
                              rxj = coord_temp_arr(1,j_atom)
                              ryj = coord_temp_arr(2,j_atom)
                              rzj = coord_temp_arr(3,j_atom)
+                          else
+                             call twh_coordinates(GLB_GET,jcrd,jchain
+     &                            ,jj,rxj,ryj,rzj)
                           endif
                           luse_cj = luse_c_arr(jmolty, jj)
                           luse_vj = luse_v_arr(jmolty, jj)
@@ -390,10 +393,13 @@ c                       --- loop over all beads iunit of testchain
                                    rxi = coord_real_arr(1,i_atom)
                                    ryi = coord_real_arr(2,i_atom)
                                    rzi = coord_real_arr(3,i_atom)
-                                else
+                                elseif (testcrd .eq. CRD_TEMP) then
                                    rxi = coord_temp_arr(1,i_atom)
                                    ryi = coord_temp_arr(2,i_atom)
                                    rzi = coord_temp_arr(3,i_atom)
+                                else
+                                   call twh_coordinates(GLB_GET,testcrd
+     &                                  ,testchain,iunit,rxi,ryi,rzi)
                                 endif
 c                             --- minimum image the pair separation
                                call twh_mimage (bxdflag,activebox
